@@ -15,10 +15,10 @@
   Step 'Installing Git, GitHub CLI and uv (skips anything already installed)'
   Refresh-Path
   if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
+    winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements
   }
   if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-    winget install --id GitHub.cli -e --accept-source-agreements --accept-package-agreements
+    winget install --id GitHub.cli -e --source winget --accept-source-agreements --accept-package-agreements
   }
   if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
