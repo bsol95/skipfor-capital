@@ -1,0 +1,75 @@
+# Skipfor Brain - set up on a new Windows machine.
+# Run in PowerShell:  irm https://skipfor.capital/brain.txt | iex
+# Safe to run again: skips anything already installed and never overwrites existing data.
+& {
+  $repo = 'bsol95/skipfor-taxes'
+  $dir = Join-Path $HOME 'skipfor-taxes'
+
+  function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
+  function Fail($msg) { Write-Host "`n$msg" -ForegroundColor Red; throw 'Skipfor Brain setup stopped.' }
+  function Refresh-Path {
+    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
+                [Environment]::GetEnvironmentVariable('Path', 'User')
+  }
+
+  Step 'Installing Git, GitHub CLI and uv (skips anything already installed)'
+  Refresh-Path
+  if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
+  }
+  if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+    winget install --id GitHub.cli -e --accept-source-agreements --accept-package-agreements
+  }
+  if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+    powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+  }
+  Refresh-Path
+  foreach ($tool in 'git', 'gh', 'uv') {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { Fail "$tool did not install - see the message above." }
+  }
+  # Lets ./task.ps1 (e.g. ./task.ps1 backup) run later. A work-managed PC may block this; that's fine.
+  try { Set-ExecutionPolicy -Scope CurrentUser RemoteSigned -Force -ErrorAction Stop } catch { }
+
+  Step 'Signing in to GitHub'
+  gh auth status *> $null
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host 'Press Enter when asked, then paste the code into the browser page that opens.'
+    gh auth login --hostname github.com --git-protocol https --web
+    if ($LASTEXITCODE -ne 0) { Fail 'GitHub sign-in did not finish. Run the setup line again.' }
+  }
+  gh auth setup-git
+  if (-not (git config --global user.email)) {
+    # Backups commit to GitHub, so git needs a name and email. Use the GitHub account's own.
+    $u = gh api user | ConvertFrom-Json
+    git config --global user.name $(if ($u.name) { $u.name } else { $u.login })
+    git config --global user.email "$($u.id)+$($u.login)@users.noreply.github.com"
+  }
+
+  Step 'Downloading Skipfor Brain'
+  if (Test-Path (Join-Path $dir '.git')) {
+    git -C $dir pull --ff-only
+  } else {
+    gh repo clone $repo $dir
+  }
+  if ($LASTEXITCODE -ne 0) { Fail 'Download failed - see the message above.' }
+  Set-Location $dir
+
+  Step 'Installing Python and the app libraries'
+  uv sync
+  if ($LASTEXITCODE -ne 0) { Fail 'Install failed - see the message above.' }
+
+  if (Test-Path (Join-Path $dir 'skipfor.db')) {
+    Step 'Data already here - leaving it alone'
+  } else {
+    Step 'Restoring your data from the backup'
+    uv run --no-sync python scripts/backup_db.py restore
+    if ($LASTEXITCODE -ne 0) { Fail 'Data restore failed - see the message above.' }
+  }
+
+  Step 'Adding Skipfor Brain to the Start Menu'
+  powershell -ExecutionPolicy Bypass -File (Join-Path $dir 'task.ps1') install-shortcut
+
+  Step 'Opening Skipfor Brain'
+  Start-Process wscript.exe -ArgumentList ('"' + (Join-Path $dir 'launch_hidden.vbs') + '"')
+  Write-Host "`nDone. Next time, press the Windows key and type 'Skipfor Brain'." -ForegroundColor Green
+}
